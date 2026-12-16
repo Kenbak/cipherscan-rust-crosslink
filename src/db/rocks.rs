@@ -284,13 +284,16 @@ impl ZebraState {
                     }
                 };
 
-                // Extract the fat pointer to BFT block. The first 32 bytes
-                // of vote_for_block_without_finalizer_public_key are the hash
-                // (in internal byte order) of the PoW block the signatures
-                // are voting on. Reverse for display hex. The `signatures`
-                // vec is the list of (pub_key, signature) pairs from the
-                // finalizers whose stake adds up to ≥2/3 quorum.
-                let fat_ptr = &header.fat_pointer_to_bft_block;
+                // Extract the fat pointer to the Trailing Finality Certificate
+                // (TFC, formerly "BFT block"). The first 32 bytes of
+                // vote_for_block_without_finalizer_public_key are the TFC hash
+                // in stored order (`points_at_block_hash()`), not a PoW block
+                // hash. Since the first indexed block this column has held
+                // those bytes reversed; keep that encoding so historical rows
+                // and new rows stay comparable. The `signatures` vec is the
+                // list of (pub_key, signature) pairs from the finalizers whose
+                // stake adds up to ≥2/3 quorum.
+                let fat_ptr = &header.fat_pointer_to_tfc;
                 let vote_bytes = &fat_ptr.vote_for_block_without_finalizer_public_key;
 
                 let bft_referenced_hash = if vote_bytes.len() >= 32 {

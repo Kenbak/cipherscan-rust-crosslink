@@ -205,30 +205,65 @@ impl ZebraRpc {
         }
     }
 
-    /// Get the current Crosslink finalizer roster (pub_key + voting power in zats).
+    /// Get the current Crosslink finalizer roster (raw pub_key hex + voting power in zats).
+    ///
+    /// From v20 the roster RPCs print finalizer keys byte-reversed, like every
+    /// other RPC. The database stores keys in raw byte order (as header
+    /// signers and staking delegatees are decoded), so each key is reversed
+    /// back once here. A malformed key rejects the whole roster: a partial
+    /// roster would deactivate the finalizers it is missing.
     /// Returns empty vec if the RPC fails.
     pub async fn get_roster(&self) -> Vec<(String, u64)> {
         let result: Result<serde_json::Value, _> =
             self.call("get_tfl_roster_zats", vec![]).await;
         let Ok(val) = result else { return Vec::new(); };
-        let Some(arr) = val.as_array() else { return Vec::new(); };
+        parse_roster(&val).unwrap_or_default()
+    }
+}
 
-        arr.iter()
-            .filter_map(|m| {
-                let identity = m
-                    .get("identity")
-                    .or_else(|| m.get("pub_key"))
-                    .or_else(|| m.get("public_key"))
-                    .and_then(|v| v.as_str())?
-                    .to_string();
-                let stake = m
-                    .get("stake_zats")
-                    .or_else(|| m.get("stake"))
-                    .or_else(|| m.get("voting_power"))
-                    .and_then(|v| v.as_u64())
-                    .unwrap_or(0);
-                Some((identity, stake))
-            })
-            .collect()
+/// Parse a `get_tfl_roster_zats` result (v20+ display-order keys) into raw keys.
+pub fn parse_roster(val: &serde_json::Value) -> Option<Vec<(String, u64)>> {
+    let arr = val.as_array()?;
+    arr.iter()
+        .map(|m| {
+            let display = m
+                .get("identity")
+                .or_else(|| m.get("pub_key"))
+                .or_else(|| m.get("public_key"))
+                .and_then(|v| v.as_str())?;
+            let mut bytes = hex::decode(display).ok()?;
+            if bytes.len() != 32 { return None; }
+            bytes.reverse();
+            let identity = hex::encode(bytes);
+            let stake = m
+                .get("stake_zats")
+                .or_else(|| m.get("stake"))
+                .or_else(|| m.get("voting_power"))
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0);
+            Some((identity, stake))
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod roster_tests {
+    use super::parse_roster;
+
+    #[test]
+    fn v21_roster_keys_are_reversed_to_raw_order() {
+        let display = format!("{}{}", "01".repeat(1), "ab".repeat(30)) + "ff";
+        let val = serde_json::json!([{ "pub_key": display, "voting_power": 1_234_567_890_123u64 }]);
+        let roster = parse_roster(&val).unwrap();
+        assert_eq!(roster, vec![(format!("ff{}01", "ab".repeat(30)), 1_234_567_890_123)]);
+    }
+
+    #[test]
+    fn malformed_key_rejects_the_whole_roster() {
+        let val = serde_json::json!([
+            { "pub_key": "11".repeat(32), "voting_power": 1 },
+            { "pub_key": "zz", "voting_power": 2 }
+        ]);
+        assert!(parse_roster(&val).is_none());
     }
 }

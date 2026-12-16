@@ -272,13 +272,13 @@ impl TransactionParser {
         };
 
         // v14 carries a typed action; every variant exposes its unique bond key.
-        let bond_key = Some(hex::encode(action.bond_key()));
+        let bond_key = Some(hex::encode(action.bond_key().0));
 
         // Create, retarget and reward conversion identify the receiving finalizer.
         let delegatee = match action.kind() {
             StakingActionKind::CreateNewDelegationBond
             | StakingActionKind::RetargetDelegationBond
-            | StakingActionKind::ConvertFinalizerRewardToDelegationBond => Some(hex::encode(action.target_finalizer_pk())),
+            | StakingActionKind::ConvertFinalizerRewardToDelegationBond => Some(hex::encode(action.target_finalizer_pk().0)),
             _ => None,
         };
 
@@ -394,6 +394,7 @@ impl TransactionParser {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use zcash_primitives::bft::{BondKey, BondSalt, BondSignature, PubKeyID, TMSig};
 
     #[test]
     fn v14_crosslink_wire_transaction_round_trips_through_native_parser() {
@@ -405,7 +406,7 @@ mod tests {
             inputs: vec![], outputs: vec![], sapling_shielded_data: None,
             orchard_shielded_data: None, ironwood_shielded_data: None,
             staking_action: Some(zcash_primitives::transaction::StakingAction::BeginDelegationUnbonding {
-                unique_pubkey: [4; 32], signature: [0; 64], spends: None,
+                unique_pubkey: BondKey([4; 32]), signature: BondSignature([0; 64]), spends: None,
             }),
         };
         let bytes = tx.zcash_serialize_to_vec().unwrap();
@@ -429,7 +430,7 @@ mod tests {
             inputs: vec![], outputs: vec![], sapling_shielded_data: None,
             orchard_shielded_data: None, ironwood_shielded_data: None,
             staking_action: Some(zcash_primitives::transaction::StakingAction::BeginDelegationUnbonding {
-                unique_pubkey: [5; 32], signature: [0; 64], spends: None,
+                unique_pubkey: BondKey([5; 32]), signature: BondSignature([0; 64]), spends: None,
             }),
         };
         let bytes = tx.zcash_serialize_to_vec().unwrap();
@@ -451,7 +452,7 @@ mod tests {
             inputs: vec![], outputs: vec![], sapling_shielded_data: None,
             orchard_shielded_data: None, ironwood_shielded_data: None,
             staking_action: Some(zcash_primitives::transaction::StakingAction::WithdrawDelegationBond {
-                amount_zats: 1_250_000_001, unique_pubkey: [6; 32], signature: [0; 64], spends: None,
+                amount_zats: 1_250_000_001, unique_pubkey: BondKey([6; 32]), signature: BondSignature([0; 64]), spends: None,
             }),
         };
         let bytes = tx.zcash_serialize_to_vec().unwrap();
@@ -475,7 +476,7 @@ mod tests {
             inputs: vec![], outputs: vec![], sapling_shielded_data: None,
             orchard_shielded_data: None, ironwood_shielded_data: None,
             staking_action: Some(zcash_primitives::transaction::StakingAction::BeginDelegationUnbonding {
-                unique_pubkey: [7; 32], signature: [0; 64], spends: Some([8; 32]),
+                unique_pubkey: BondKey([7; 32]), signature: BondSignature([0; 64]), spends: Some(zcash_primitives::transaction::TxId::from_bytes([8; 32])),
             }),
         };
         let bytes = tx.zcash_serialize_to_vec().unwrap();
@@ -488,11 +489,35 @@ mod tests {
     }
 
     #[test]
+    fn v21_featurenet_upgrade4_transaction_round_trips_through_native_parser() {
+        // v19+ activate FeaturenetUpgrade4 at PoW height 213,000 (branch
+        // 0x464e5534); a v18 parser pin halts the indexer there.
+        use zebra_chain::serialization::ZcashSerialize;
+        let tx = ZebraTransaction::VCrosslink {
+            network_upgrade: zebra_chain::parameters::NetworkUpgrade::FeaturenetUpgrade4,
+            lock_time: zebra_chain::transaction::LockTime::Height(zebra_chain::block::Height(0)),
+            expiry_height: zebra_chain::block::Height(214_000),
+            inputs: vec![], outputs: vec![], sapling_shielded_data: None,
+            orchard_shielded_data: None, ironwood_shielded_data: None,
+            staking_action: Some(zcash_primitives::transaction::StakingAction::WithdrawDelegationBond {
+                amount_zats: 3_000_000_007, unique_pubkey: BondKey([9; 32]), signature: BondSignature([0; 64]),
+                spends: Some(zcash_primitives::transaction::TxId::from_bytes([10; 32])),
+            }),
+        };
+        let bytes = tx.zcash_serialize_to_vec().unwrap();
+        let parsed = TransactionParser::parse(&bytes, 213_000, "fixture", Network::Crosslink).unwrap();
+        assert_eq!(parsed.version, 7);
+        assert_eq!(parsed.staking_bond_key, Some(hex::encode([9; 32])));
+        assert_eq!(parsed.staking_action_type.as_deref(), Some("WithdrawDelegationBond"));
+        assert_eq!(parsed.staking_amount_zats, Some(3_000_000_007));
+    }
+
+    #[test]
     fn v14_reward_conversion_preserves_bond_target_and_exact_amount() {
         let action = zcash_primitives::transaction::StakingAction::ConvertFinalizerRewardToDelegationBond {
-            unique_pubkey: [1; 32], signature: [0; 64], bond_salt: [2; 32],
-            this_finalizer: [3; 32], amount_zats: 2_000_000_000_000_001,
-            finalizer_signature: [0; 64],
+            unique_pubkey: BondKey([1; 32]), signature: BondSignature([0; 64]), bond_salt: BondSalt([2; 32]),
+            this_finalizer: PubKeyID([3; 32]), amount_zats: 2_000_000_000_000_001,
+            finalizer_signature: TMSig([0; 64]),
         };
         let (kind, bond, target, amount) = TransactionParser::staking_action_fields(&action);
         assert_eq!(kind.as_deref(), Some("ConvertFinalizerRewardToDelegationBond"));
@@ -504,7 +529,7 @@ mod tests {
     #[test]
     fn v14_unbonding_does_not_invent_a_target_or_amount() {
         let action = zcash_primitives::transaction::StakingAction::BeginDelegationUnbonding {
-            unique_pubkey: [4; 32], signature: [0; 64], spends: None,
+            unique_pubkey: BondKey([4; 32]), signature: BondSignature([0; 64]), spends: None,
         };
         let (kind, bond, target, amount) = TransactionParser::staking_action_fields(&action);
         assert_eq!(kind.as_deref(), Some("BeginDelegationUnbonding"));

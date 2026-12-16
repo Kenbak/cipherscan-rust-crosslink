@@ -517,7 +517,7 @@ mod tests {
         let action = zcash_primitives::transaction::StakingAction::ConvertFinalizerRewardToDelegationBond {
             unique_pubkey: BondKey([1; 32]), signature: BondSignature([0; 64]), bond_salt: BondSalt([2; 32]),
             this_finalizer: PubKeyID([3; 32]), amount_zats: 2_000_000_000_000_001,
-            finalizer_signature: BondSignature([0; 64]),
+            finalizer_signature: TMSig([0; 64]),
         };
         let (kind, bond, target, amount) = TransactionParser::staking_action_fields(&action);
         assert_eq!(kind.as_deref(), Some("ConvertFinalizerRewardToDelegationBond"));

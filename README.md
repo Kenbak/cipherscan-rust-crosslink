@@ -1,6 +1,6 @@
-# CipherScan Rust Indexer — Crosslink Edition
+# ZecBlock Rust Indexer — Crosslink Edition
 
-Fork of [cipherscan-rust](https://github.com/Kenbak/cipherscan-rust) for the **Zcash Crosslink feature net** (hybrid PoW/PoS with finality).
+Fork of [zecblock-rust](https://github.com/Kenbak/zecblock-rust) for the **Zcash Crosslink feature net** (hybrid PoW/PoS with finality).
 
 ## What's Different from Upstream
 
@@ -313,4 +313,4 @@ MIT License - see LICENSE file.
 ## Related Projects
 
 - [Zebra](https://github.com/ZcashFoundation/zebra) - Zcash node implementation
-- [CipherScan Explorer](https://github.com/Kenbak/zcash-explorer) - Frontend and API
+- [ZecBlock](https://github.com/Kenbak/zecblock) - Frontend and API
